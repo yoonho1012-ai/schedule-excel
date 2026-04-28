@@ -17,13 +17,9 @@ def get_week_label(week_start):
     return f"{y}년 {m}월 {wn}주차({m}/{week_start.day}~{end.month}/{end.day})"
 
 def fill_sheet(ws, week_start, schedule):
-    end = week_start + timedelta(days=6)
-    # 주차 레이블
     ws.cell(row=2, column=13).value = get_week_label(week_start)
-    # 날짜
     for i in range(7):
         ws.cell(row=3, column=4+i).value = week_start + timedelta(days=i)
-    # 근무형태만 입력 (나머지 서식 건드리지 않음)
     for idx, member in enumerate(MEMBERS):
         base_row = MEMBER_ROWS[idx]
         shifts = schedule.get(member, ['휴일','휴일','주간','주간','주간','주간','주간'])
@@ -39,35 +35,42 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        length = int(self.headers.get('Content-Length', 0))
-        body = json.loads(self.rfile.read(length))
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            body = json.loads(self.rfile.read(length))
 
-        this_start = datetime.strptime(body['thisStart'], '%Y-%m-%d')
-        next_start = datetime.strptime(body['nextStart'], '%Y-%m-%d')
-        this_week = body['thisWeek']
-        next_week = body['nextWeek']
+            this_start = datetime.strptime(body['thisStart'], '%Y-%m-%d')
+            next_start = datetime.strptime(body['nextStart'], '%Y-%m-%d')
 
-        wb = load_workbook(io.BytesIO(base64.b64decode(TEMPLATE_B64)))
-        ws1 = wb.worksheets[0]
-        ws2 = wb.worksheets[1]
+            wb = load_workbook(io.BytesIO(base64.b64decode(TEMPLATE_B64)))
+            ws1 = wb.worksheets[0]
+            ws2 = wb.worksheets[1]
 
-        fill_sheet(ws1, this_start, this_week)
-        fill_sheet(ws2, next_start, next_week)
+            fill_sheet(ws1, this_start, body['thisWeek'])
+            fill_sheet(ws2, next_start, body['nextWeek'])
 
-        def fmt(d): return f"{d.month}.{d.day}."
-        te = this_start + timedelta(days=6)
-        ne = next_start + timedelta(days=6)
-        ws1.title = f"결과({fmt(this_start)}~{fmt(te)})"
-        ws2.title = f"계획({fmt(next_start)}~{fmt(ne)})"
+            def fmt(d): return f"{d.month}.{d.day}."
+            te = this_start + timedelta(days=6)
+            ne = next_start + timedelta(days=6)
+            ws1.title = f"결과({fmt(this_start)}~{fmt(te)})"
+            ws2.title = f"계획({fmt(next_start)}~{fmt(ne)})"
 
-        output = io.BytesIO()
-        wb.save(output)
-        result = output.getvalue()
+            output = io.BytesIO()
+            wb.save(output)
+            result = output.getvalue()
 
-        self.send_response(200)
-        self.send_header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-        self.send_header('Content-Disposition', 'attachment; filename=schedule.xlsx')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Content-Length', str(len(result)))
-        self.end_headers()
-        self.wfile.write(result)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            self.send_header('Content-Disposition', 'attachment; filename=schedule.xlsx')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-Length', str(len(result)))
+            self.end_headers()
+            self.wfile.write(result)
+        except Exception as e:
+            error = str(e).encode()
+            self.send_response(500)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-Length', str(len(error)))
+            self.end_headers()
+            self.wfile.write(error)
